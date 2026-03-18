@@ -121,10 +121,14 @@ class DishManager:
         if not dish:
             return False
 
+        self.db.refresh(dish)
+        
         for ingredient in dish.ingredients:
             ing = self.db.query(Ingredient).filter(
                 Ingredient.id == ingredient.ingredient_id
             ).first()
+            if ing:
+                self.db.refresh(ing)
             if not ing or ing.stock < ingredient.amount:
                 return False
         return True

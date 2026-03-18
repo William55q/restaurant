@@ -324,5 +324,528 @@ def realtime_data():
         return jsonify({'error': str(e)})
 
 
+@app.route('/api/dishes', methods=['GET'])
+def get_dishes():
+    """获取菜品列表API"""
+    try:
+        from src.models.dish import Dish, DishIngredient, DishProcess
+        from src.models.inventory import Ingredient
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dishes = db.query(Dish).all()
+        result = []
+        
+        for dish in dishes:
+            dish_info = {
+                'id': dish.id,
+                'name': dish.name,
+                'price': dish.price,
+                'profit_rate': dish.profit_rate,
+                'avg_prep_time': dish.avg_prep_time,
+                'status': dish.status,
+                'sales_count': dish.sales_count,
+                'ingredients': [],
+                'processes': []
+            }
+            
+            for ing in dish.ingredients:
+                ingredient = db.query(Ingredient).filter(Ingredient.id == ing.ingredient_id).first()
+                if ingredient:
+                    dish_info['ingredients'].append({
+                        'id': ingredient.id,
+                        'name': ingredient.name,
+                        'amount': ing.amount,
+                        'unit': ing.unit
+                    })
+            
+            for proc in dish.processes:
+                dish_info['processes'].append({
+                    'step_order': proc.step_order,
+                    'process_type': proc.process_type,
+                    'duration': proc.duration
+                })
+            
+            result.append(dish_info)
+        
+        return jsonify({'success': True, 'dishes': result})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取菜品列表失败: {str(e)}'})
+
+
+@app.route('/api/dishes/<int:dish_id>', methods=['GET'])
+def get_dish(dish_id):
+    """获取单个菜品详情API"""
+    try:
+        from src.models.dish import Dish, DishIngredient, DishProcess
+        from src.models.inventory import Ingredient
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish = db.query(Dish).filter(Dish.id == dish_id).first()
+        if not dish:
+            return jsonify({'success': False, 'message': '菜品不存在'})
+        
+        dish_info = {
+            'id': dish.id,
+            'name': dish.name,
+            'price': dish.price,
+            'profit_rate': dish.profit_rate,
+            'avg_prep_time': dish.avg_prep_time,
+            'status': dish.status,
+            'sales_count': dish.sales_count,
+            'ingredients': [],
+            'processes': []
+        }
+        
+        for ing in dish.ingredients:
+            ingredient = db.query(Ingredient).filter(Ingredient.id == ing.ingredient_id).first()
+            if ingredient:
+                dish_info['ingredients'].append({
+                    'id': ingredient.id,
+                    'name': ingredient.name,
+                    'amount': ing.amount,
+                    'unit': ing.unit
+                })
+        
+        for proc in dish.processes:
+            dish_info['processes'].append({
+                'step_order': proc.step_order,
+                'process_type': proc.process_type,
+                'duration': proc.duration
+            })
+        
+        return jsonify({'success': True, 'dish': dish_info})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取菜品详情失败: {str(e)}'})
+
+
+@app.route('/api/dishes', methods=['POST'])
+def add_dish():
+    """添加菜品API"""
+    try:
+        from src.models.dish import Dish, DishIngredient, DishProcess
+        from src.config.settings import ProcessType
+        
+        data = request.json
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish = Dish(
+            name=data['name'],
+            price=data['price'],
+            profit_rate=data.get('profit_rate', 0.0),
+            avg_prep_time=data.get('avg_prep_time', 0),
+            status=data.get('status', 'active'),
+            sales_count=0
+        )
+        db.add(dish)
+        db.flush()
+        
+        for ingredient_data in data.get('ingredients', []):
+            ingredient = DishIngredient(
+                dish_id=dish.id,
+                ingredient_id=ingredient_data['ingredient_id'],
+                amount=ingredient_data['amount'],
+                unit=ingredient_data.get('unit', 'g')
+            )
+            db.add(ingredient)
+        
+        for process_data in data.get('processes', []):
+            process = DishProcess(
+                dish_id=dish.id,
+                step_order=process_data['step_order'],
+                process_type=process_data['process_type'],
+                duration=process_data['duration']
+            )
+            db.add(process)
+        
+        db.commit()
+        
+        return jsonify({'success': True, 'message': '菜品添加成功', 'dish_id': dish.id})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'添加菜品失败: {str(e)}'})
+
+
+@app.route('/api/dishes/<int:dish_id>', methods=['PUT'])
+def update_dish(dish_id):
+    """更新菜品API"""
+    try:
+        from src.models.dish import Dish, DishIngredient, DishProcess
+        
+        data = request.json
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish = db.query(Dish).filter(Dish.id == dish_id).first()
+        if not dish:
+            return jsonify({'success': False, 'message': '菜品不存在'})
+        
+        for key, value in data.items():
+            if hasattr(dish, key) and key not in ['ingredients', 'processes']:
+                setattr(dish, key, value)
+        
+        if 'ingredients' in data:
+            db.query(DishIngredient).filter(DishIngredient.dish_id == dish_id).delete()
+            for ingredient_data in data['ingredients']:
+                ingredient = DishIngredient(
+                    dish_id=dish.id,
+                    ingredient_id=ingredient_data['ingredient_id'],
+                    amount=ingredient_data['amount'],
+                    unit=ingredient_data.get('unit', 'g')
+                )
+                db.add(ingredient)
+        
+        if 'processes' in data:
+            db.query(DishProcess).filter(DishProcess.dish_id == dish_id).delete()
+            for process_data in data['processes']:
+                process = DishProcess(
+                    dish_id=dish.id,
+                    step_order=process_data['step_order'],
+                    process_type=process_data['process_type'],
+                    duration=process_data['duration']
+                )
+                db.add(process)
+        
+        db.commit()
+        
+        return jsonify({'success': True, 'message': '菜品更新成功'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'更新菜品失败: {str(e)}'})
+
+
+@app.route('/api/dishes/<int:dish_id>/status', methods=['PUT'])
+def update_dish_status(dish_id):
+    """更新菜品状态API（上架/下架）"""
+    try:
+        from src.models.dish import Dish
+        
+        data = request.json
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish = db.query(Dish).filter(Dish.id == dish_id).first()
+        if not dish:
+            return jsonify({'success': False, 'message': '菜品不存在'})
+        
+        dish.status = data['status']
+        db.commit()
+        
+        status_text = '上架' if dish.status == 'active' else '下架'
+        return jsonify({'success': True, 'message': f'菜品{status_text}成功'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'更新菜品状态失败: {str(e)}'})
+
+
+@app.route('/api/dishes/<int:dish_id>', methods=['DELETE'])
+def delete_dish(dish_id):
+    """删除菜品API"""
+    try:
+        from src.models.dish import Dish, DishIngredient, DishProcess
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish = db.query(Dish).filter(Dish.id == dish_id).first()
+        if not dish:
+            return jsonify({'success': False, 'message': '菜品不存在'})
+        
+        db.query(DishIngredient).filter(DishIngredient.dish_id == dish_id).delete()
+        db.query(DishProcess).filter(DishProcess.dish_id == dish_id).delete()
+        db.delete(dish)
+        db.commit()
+        
+        return jsonify({'success': True, 'message': '菜品删除成功'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'删除菜品失败: {str(e)}'})
+
+
+@app.route('/api/dishes/auto_unavailable', methods=['POST'])
+def auto_unavailable_dishes():
+    """自动下架食材不足的菜品API"""
+    try:
+        from src.models.dish import Dish, DishIngredient
+        from src.models.inventory import Ingredient
+        from src.managers.dish_manager import DishManager
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish_manager = DishManager(db)
+        dish_manager.auto_unavailable_dishes()
+        
+        return jsonify({'success': True, 'message': '自动下架完成'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'自动下架失败: {str(e)}'})
+
+
+@app.route('/api/dishes/popular', methods=['GET'])
+def get_popular_dishes():
+    """获取热门菜品API"""
+    try:
+        from src.models.dish import Dish
+        from src.managers.dish_manager import DishManager
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        dish_manager = DishManager(db)
+        popular_dishes = dish_manager.get_available_dishes()
+        
+        result = []
+        for dish in popular_dishes[:10]:
+            result.append({
+                'id': dish.id,
+                'name': dish.name,
+                'price': dish.price,
+                'sales_count': dish.sales_count
+            })
+        
+        return jsonify({'success': True, 'popular_dishes': result})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取热门菜品失败: {str(e)}'})
+
+
+@app.route('/api/ingredients', methods=['GET'])
+def get_ingredients():
+    """获取食材列表API"""
+    try:
+        from src.models.inventory import Ingredient
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        ingredients = db.query(Ingredient).all()
+        result = []
+        
+        for ing in ingredients:
+            result.append({
+                'id': ing.id,
+                'name': ing.name,
+                'unit': ing.unit,
+                'stock': ing.stock,
+                'shelf_life': ing.shelf_life,
+                'restock_cycle': ing.restock_cycle
+            })
+        
+        return jsonify({'success': True, 'ingredients': result})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取食材列表失败: {str(e)}'})
+
+
+@app.route('/api/ingredients', methods=['POST'])
+def add_ingredient():
+    """添加食材API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        data = request.get_json()
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        ingredient_id = inventory.add_ingredient(data)
+        
+        return jsonify({'success': True, 'ingredient_id': ingredient_id})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'添加食材失败: {str(e)}'})
+
+
+@app.route('/api/ingredients/<int:ingredient_id>', methods=['GET'])
+def get_ingredient(ingredient_id):
+    """获取单个食材API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        ingredient = inventory.get_ingredient(ingredient_id)
+        
+        if not ingredient:
+            return jsonify({'success': False, 'message': '食材不存在'})
+        
+        return jsonify({
+            'success': True,
+            'ingredient': {
+                'id': ingredient.id,
+                'name': ingredient.name,
+                'stock': ingredient.stock,
+                'unit': ingredient.unit,
+                'shelf_life': ingredient.shelf_life,
+                'restock_cycle': ingredient.restock_cycle,
+                'status': ingredient.status,
+                'last_restock_date': ingredient.last_restock_date.isoformat() if ingredient.last_restock_date else None
+            }
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取食材失败: {str(e)}'})
+
+
+@app.route('/api/ingredients/<int:ingredient_id>/stock', methods=['PUT'])
+def update_stock(ingredient_id):
+    """更新库存API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        data = request.get_json()
+        amount = data.get('amount')
+        
+        if amount is None:
+            return jsonify({'success': False, 'message': '请提供库存数量'})
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        result = inventory.update_stock(ingredient_id, amount)
+        
+        if result:
+            return jsonify({'success': True, 'message': '库存更新成功'})
+        return jsonify({'success': False, 'message': '食材不存在'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'更新库存失败: {str(e)}'})
+
+
+@app.route('/api/ingredients/<int:ingredient_id>/restock', methods=['POST'])
+def restock_ingredient(ingredient_id):
+    """补货API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        data = request.get_json()
+        amount = data.get('amount')
+        cost = data.get('cost', 0)
+        
+        if amount is None:
+            return jsonify({'success': False, 'message': '请提供补货数量'})
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        result = inventory.restock_ingredient(ingredient_id, amount, cost)
+        
+        if result:
+            return jsonify({'success': True, 'message': '补货成功'})
+        return jsonify({'success': False, 'message': '食材不存在'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'补货失败: {str(e)}'})
+
+
+@app.route('/api/ingredients/<int:ingredient_id>/stats', methods=['GET'])
+def get_ingredient_stats(ingredient_id):
+    """获取食材使用统计API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        days = request.args.get('days', 7, type=int)
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        stats = inventory.get_ingredient_usage_stats(ingredient_id, days)
+        
+        if not stats:
+            return jsonify({'success': False, 'message': '食材不存在'})
+        
+        return jsonify({'success': True, 'stats': stats})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取统计失败: {str(e)}'})
+
+
+@app.route('/api/inventory/alerts', methods=['GET'])
+def get_low_stock_alerts():
+    """获取低库存预警API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        alerts = inventory.get_low_stock_alerts()
+        
+        return jsonify({'success': True, 'alerts': alerts})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取预警失败: {str(e)}'})
+
+
+@app.route('/api/inventory/summary', methods=['GET'])
+def get_inventory_summary():
+    """获取库存汇总API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        summary = inventory.get_inventory_summary()
+        
+        return jsonify({'success': True, 'summary': summary})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取汇总失败: {str(e)}'})
+
+
+@app.route('/api/inventory/auto_restock', methods=['POST'])
+def auto_restock():
+    """自动补货API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        inventory.auto_restock()
+        
+        return jsonify({'success': True, 'message': '自动补货完成'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'自动补货失败: {str(e)}'})
+
+
+@app.route('/api/inventory/waste', methods=['GET'])
+def get_waste_report():
+    """获取浪费报告API"""
+    try:
+        from src.managers.inventory_manager import InventoryManager
+        
+        days = request.args.get('days', 30, type=int)
+        
+        db_config = DatabaseConfig()
+        db = db_config.get_session()
+        
+        inventory = InventoryManager(db)
+        waste = inventory.get_waste_report(days)
+        
+        return jsonify({'success': True, 'waste_report': waste})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取浪费报告失败: {str(e)}'})
+
+
+@app.route('/api/process_types', methods=['GET'])
+def get_process_types():
+    """获取工序类型API"""
+    try:
+        from src.config.settings import ProcessType
+        
+        result = []
+        for process_type in ProcessType:
+            result.append({
+                'value': process_type.value,
+                'name': process_type.name
+            })
+        
+        return jsonify({'success': True, 'process_types': result})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'获取工序类型失败: {str(e)}'})
+
+
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)
