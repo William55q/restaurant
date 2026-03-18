@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  restaurant-simulation:
+    build: .
+    container_name: restaurant-simulation
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DB_URL=sqlite:///data/restaurant.db
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+volumes:
+  data:
+    driver: local
